@@ -13,3 +13,5 @@ dist/
 *.p12
 *.pem
 *.key
+*.dmg
+*.dmg.sha256

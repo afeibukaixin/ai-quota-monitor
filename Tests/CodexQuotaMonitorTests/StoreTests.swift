@@ -1,0 +1,233 @@
+import Foundation
+import Testing
+@testable import CodexQuotaMonitor
+
+private actor FakeProvider: QuotaProvider {
+    let id: ProviderID
+    var calls = 0
+    var held = false
+    var continuation: CheckedContinuation<Void, Never>?
+    private var result: Result<ProviderSnapshot, DeepSeekError>
+
+    init(_ id: ProviderID, _ snapshot: ProviderSnapshot) {
+        self.id = id
+        result = .success(snapshot)
+    }
+
+    func fail() { result = .failure(.failed) }
+    func hold() { held = true }
+    func release() {
+        held = false
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func read() async throws -> ProviderSnapshot {
+        calls += 1
+        let response = result
+        if held { await withCheckedContinuation { continuation = $0 } }
+        return try response.get()
+    }
+}
+
+private actor FakeKeys: APIKeyStore {
+    private var value: String?
+    func load() -> String? { value }
+    func replace(with key: String?) { value = key }
+}
+
+@MainActor
+struct StoreTests {
+    private let suiteName = "AIQuotaTest.\(UUID().uuidString)"
+    private var defaults: UserDefaults {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.set(true, forKey: "enabled.Antigravity")
+        return defaults
+    }
+
+    private func waitUntil(_ condition: () async -> Bool) async throws {
+        for _ in 0..<200 {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        Issue.record("等待刷新状态变更超时")
+    }
+
+    @Test func settingsRoundTripAndFallback() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        prefs.set(30, forKey: "refreshIntervalMinutes")
+        let sample = ProviderSnapshot(fetchedAt: Date(), groups: [.init(id: "a", name: "Claude"),
+                                                                  .init(id: "b", name: "Gemini")])
+        let sources = [FakeProvider(.codex, sample), FakeProvider(.antigravity, sample)]
+        let store = QuotaMonitorStore(defaults: prefs, providers: sources)
+        #expect(store.pinned == .codex)
+        #expect(store.interval == .halfHour)
+        store.refresh(.antigravity)
+        try await waitUntil { !store.state(.antigravity).isRefreshing }
+        #expect(store.group(.antigravity)?.id == "b")
+        store.selectGroup("a")
+        #expect(store.pinned == .codex)
+        store.pin(.antigravity)
+        store.interval = .hourly
+        let restored = QuotaMonitorStore(defaults: prefs, providers: sources)
+        restored.refresh(.antigravity)
+        try await waitUntil { !restored.state(.antigravity).isRefreshing }
+        #expect(restored.group(.antigravity)?.id == "a")
+        #expect(restored.pinned == .antigravity)
+        #expect(restored.interval == .hourly)
+        restored.setEnabled(.antigravity, false)
+        restored.setEnabled(.codex, false)
+        #expect(restored.pinned == .codex)
+        #expect(restored.visible == [.codex])
+        #expect(restored.state(.antigravity).snapshot == nil)
+        #expect(QuotaMonitorStore(defaults: prefs, providers: sources).visible == [.codex])
+    }
+
+    @Test func changingGroupsAndCountdownTicksDoNotQueryCLI() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let now = Date()
+        func group(_ name: String, hours: Double) -> QuotaGroup {
+            let week = QuotaWindow(period: .week, used: 30, reset: now.addingTimeInterval(hours * 3600),
+                                   fetchedAt: now)
+            return QuotaGroup(id: name, name: name, weeklyQuota: week)
+        }
+        let source = FakeProvider(.antigravity, .init(fetchedAt: now, groups: [
+            group("Gemini", hours: 78.5), group("Claude", hours: 49.5)
+        ]))
+        let store = QuotaMonitorStore(defaults: prefs, providers: [source])
+        store.refresh(.antigravity)
+        try await waitUntil { store.state(.antigravity).lastSuccess != nil }
+        func countdown() -> QuotaCountdown? {
+            store.state(.antigravity).display(for: .antigravity, group: store.group(.antigravity),
+                                             now: store.now).countdown
+        }
+        #expect(countdown()?.text == "距周重置 3 天 6 小时")
+        store.selectGroup("Claude")
+        #expect(countdown()?.text == "距周重置 2 天 1 小时")
+        store.tick(at: try #require(countdown()?.nextChange))
+        #expect(countdown()?.text == "距周重置 2 天")
+        #expect(!store.state(.antigravity).isRefreshing)
+        #expect(await source.calls == 1)
+    }
+
+    @Test func refreshesAreIndependentAndStaleDataIsMarked() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let sample = ProviderSnapshot(fetchedAt: Date())
+        let fast = FakeProvider(.codex, sample)
+        let slow = FakeProvider(.antigravity, sample)
+        await slow.hold()
+        let store = QuotaMonitorStore(defaults: prefs, providers: [fast, slow])
+        store.refreshAll()
+        try await waitUntil { store.state(.codex).lastSuccess != nil }
+        try await waitUntil { await slow.calls == 1 }
+        #expect(store.state(.antigravity).isRefreshing)
+        await fast.fail()
+        store.refresh(.codex)
+        try await waitUntil { !store.state(.codex).isRefreshing }
+        #expect(store.state(.codex).error != nil)
+        #expect(store.state(.codex).lastSuccess == sample.fetchedAt)
+        #expect(await slow.calls == 1)
+        await slow.release()
+        try await waitUntil { !store.state(.antigravity).isRefreshing }
+        #expect(store.state(.antigravity).lastSuccess == sample.fetchedAt)
+        #expect(store.state(.antigravity).error == nil)
+    }
+
+    @Test func resetOnlyQueriesOneSource() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let now = Date()
+        let reset = now.addingTimeInterval(180)
+        let week = QuotaWindow(period: .week, used: 70, reset: reset, fetchedAt: now)
+        let group = QuotaGroup(id: "a", name: "Group", weeklyQuota: week)
+        let codex = FakeProvider(.codex, .init(fetchedAt: now, groups: [group]))
+        let other = FakeProvider(.antigravity, .init(fetchedAt: now))
+        let store = QuotaMonitorStore(defaults: prefs, providers: [codex, other])
+        store.refreshAll()
+        try await waitUntil { store.state(.codex).lastSuccess != nil && store.state(.antigravity).lastSuccess != nil }
+        await codex.fail()
+        store.tick(at: reset)
+        try await waitUntil { !store.state(.codex).isRefreshing }
+        #expect(store.group(.codex)?.weeklyQuota == nil)
+        #expect(await codex.calls == 2)
+        #expect(await other.calls == 1)
+    }
+
+    @Test func changingCredentialsDropsInFlightData() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let keys = FakeKeys()
+        let provider = FakeProvider(.deepSeek, .init(fetchedAt: Date()))
+        let store = QuotaMonitorStore(defaults: prefs, keys: keys, providers: [provider])
+        await provider.hold()
+        try await store.changeKey("  example-only  ")
+        try await waitUntil { await provider.calls == 1 }
+        #expect(await keys.load() == "example-only")
+        #expect(!prefs.dictionaryRepresentation().values.contains { ($0 as? String) == "example-only" })
+        try await store.changeKey(nil)
+        await provider.release()
+        try await Task.sleep(for: .milliseconds(10))
+        #expect(store.state(.deepSeek).needsKey)
+        #expect(store.state(.deepSeek).snapshot == nil)
+        #expect(await keys.load() == nil)
+        await #expect(throws: DeepSeekError.unconfigured) { try await DeepSeekProvider(keys: keys).read() }
+    }
+
+    @Test func alignedSchedule() throws {
+        let calendar = Calendar.current
+        let sample = try #require(calendar.date(from: .init(year: 2026, month: 10, day: 20, hour: 9, minute: 48, second: 17)))
+        let next = RefreshInterval.quarterHour.nextDate(after: sample)
+        #expect(calendar.component(.minute, from: next) == 0)
+        #expect(calendar.component(.hour, from: next) == 10)
+        #expect(calendar.component(.second, from: next) == 0)
+    }
+}
+
+private final class BalanceStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, url.absoluteString == "https://api.deepseek.com/user/balance",
+              request.httpMethod == "GET",
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer test-only",
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let json = #"{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"3.70","granted_balance":"1.40","topped_up_balance":"2.30"}]}"#
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+extension StoreTests {
+    @Test func deepSeekRequestAndPin() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let keys = FakeKeys()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BalanceStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let deepSeek = DeepSeekProvider(keys: keys, session: session)
+        let codex = FakeProvider(.codex, .init(fetchedAt: Date()))
+        let store = QuotaMonitorStore(defaults: prefs, keys: keys, providers: [codex, deepSeek])
+        store.refreshAll()
+        try await waitUntil { store.state(.deepSeek).needsKey }
+        store.setEnabled(.deepSeek, false)
+        try await store.changeKey("test-only")
+        try await waitUntil { !store.state(.deepSeek).isRefreshing }
+        store.pin(.deepSeek)
+        #expect(store.pinned == .deepSeek)
+        #expect(store.state(.deepSeek).snapshot?.wallet?.primary?.displayTotal == "¥3.70")
+        try await store.changeKey(nil)
+        #expect(store.state(.deepSeek).snapshot == nil)
+    }
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="352" height="24" viewBox="0 0 352 24" role="img" aria-label="macOS 14+, Swift 6, MIT License, v0.1.0">
+  <title>macOS 14+ · Swift 6 · MIT License · v0.1.0</title>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="white">
+    <rect width="93" height="24" rx="6" fill="#394150"/>
+    <text x="46.5" y="16.5">macOS 14+</text>
+    <rect x="101" width="72" height="24" rx="6" fill="#bb4626"/>
+    <text x="137" y="16.5">Swift 6</text>
+    <rect x="181" width="97" height="24" rx="6" fill="#147756"/>
+    <text x="229.5" y="16.5">MIT License</text>
+    <rect x="286" width="66" height="24" rx="6" fill="#5453c8"/>
+    <text x="319" y="16.5">v0.1.0</text>
+  </g>
+</svg>

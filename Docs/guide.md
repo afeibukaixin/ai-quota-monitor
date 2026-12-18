@@ -2,6 +2,25 @@
 
 [返回项目首页](../README.md)
 
+## 安装与更新
+
+在 macOS 14 或更新版本上，从[最新 Release](https://github.com/afeibukaixin/ai-quota-monitor/releases/latest) 的 Assets 下载 `.dmg`。Apple 芯片和 Intel Mac 共用一个安装包。打开镜像，将「AI 额度监控」拖到 Applications 文件夹，弹出镜像，再从「应用程序」打开。应用只在菜单栏显示。
+
+首次运行时，如果系统提示无法验证开发者，请先核对来源和校验和。当前应用使用临时签名，未经 Apple 公证。确认可信后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445)在「系统设置 → 隐私与安全性」中选择「仍要打开」。若系统提示恶意软件或文件损坏，请停止安装。
+
+更新前请从面板右下角退出旧版。应用标识及钥匙串服务名称保持不变。新版临时签名可能触发钥匙串访问确认。此前如果启用了终端同步，需要更新独立辅助程序时，可在「终端同步」中先撤销再重新启用。
+
+### 校验安装包
+
+从同一版 Release 同时下载 `.dmg` 和对应的 `.dmg.sha256`，放在同一目录。以下以 v0.1.0 为例，其他版本请替换文件名中的版本号。
+
+```bash
+cd ~/Downloads
+shasum -a 256 -c AI-Quota-Monitor-v0.1.0.dmg.sha256
+```
+
+结果应为 `OK`，校验失败请重新下载。校验和用于确认文件完整性，临时签名不提供 Apple 开发者身份认证。
+
 ## 平台设置
 
 - 在齿轮 →「平台」中可隐藏平台并停止刷新，至少保留一家。关闭常驻平台时自动固定下一家可见平台。重新启动后保留平台开关、固定项、模型组和刷新间隔。
@@ -84,12 +103,12 @@ Codex 详情页显示会员本期剩余时间，例如「剩 27 天 9 小时」�
 - DeepSeek 优先判断账户是否可用，再看主要币种的余额是否不足一个货币单位、是否有未过期赠金。这个分界只影响文案，账户可用状态以官方返回值为准。
 - 文案随应用提供，选择文案和更新倒计时均在本机完成，不会发送模型请求。
 
-## 运行条件
+## 从源码运行
 
 - macOS 14 或更高版本，打包时需要 Swift 6 工具链。
 - 查看 Codex 额度时需要本机 Codex 已登录。没有 7 天额度的账号也能显示已确认的会员身份。应用优先使用 `~/.local/bin/codex`，也会查找 Homebrew 和 ChatGPT 应用内的 Codex CLI。
 
-## 打包与打开
+### 打包与打开
 
 在项目根目录运行以下命令。
 
@@ -101,6 +120,23 @@ open dist/CodexQuotaMonitor.app
 应用只在菜单栏显示，没有 Dock 图标或主窗口。打包沿用原应用路径和 Bundle ID，覆盖后需要退出旧进程再打开。
 
 运行 `swift test` 验证额度解析、导航、铭牌、倒计时、文案轮换、过期逻辑、并发、密钥变更、模拟网络请求以及隔离目录内的状态栏透传与恢复。Codex 和 agy 都已登录时，可用 `QUOTA_LIVE_TEST=1 swift test` 额外进行真实只读查询。测试不使用真实 DeepSeek 密钥。
+
+## 自动发布 DMG
+
+[macOS DMG 工作流](https://github.com/afeibukaixin/ai-quota-monitor/actions/workflows/release.yml)支持两种入口。
+
+- **发布新版本**　将 `Resources/Info.plist` 中的 `CFBundleShortVersionString` 改为目标版本，并同步 `CodexProvider.swift` 中无应用包时的版本后备值。递增 `CFBundleVersion`，提交并推送到 `main`。确认该提交包含工作流后，在同一提交上打标签。例如以下命令适用于已更新到 0.1.1 的提交。
+
+```bash
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+- **给旧版本补包**　在 Actions → macOS DMG → Run workflow 中选择 `main`，输入已存在的标签，例如 `v0.1.0`。工作流从所选标签读取应用源码，从 `main` 读取打包脚本。保留原标签、发布说明和已有下载文件。
+
+工作流先检查版本并执行离线测试，再分别编译 arm64 和 x86_64，合并主程序和状态栏助手，临时签名并制作压缩只读安装盘。挂载验证通过后，发布任务会再次核对提交和 SHA256。新版本会生成发布说明及安装指引，已有版本只补缺失的附件。同名安装包不会自动覆盖，修订已发布的应用请使用新版本号。
+
+本地复现可在 macOS 上使用 Swift 6 和 Python 3.11 或以上版本，运行 `./scripts/build_dmg.sh "v$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"`。脚本使用临时 Python 环境生成 Finder 布局，依赖按版本和哈希固定。输出位于 `dist/`，本地运行不会上传。
 
 ## 刷新规则
 

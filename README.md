@@ -3,12 +3,17 @@
 <p align="center"><strong>在 Mac 菜单栏看 AI 额度、重置时间和账户余额</strong></p>
 <p align="center">A native macOS menu bar app for Codex, Antigravity, DeepSeek and Claude Code.</p>
 <p align="center">
-  <img src="Docs/badges.svg" alt="macOS 14+ · Swift 6 · MIT License · v0.1.0">
+  <img src="Docs/badges.svg" alt="macOS 14+ · Apple Silicon · Intel · MIT">
+  <a href="https://github.com/afeibukaixin/ai-quota-monitor/actions/workflows/release.yml"><img src="https://github.com/afeibukaixin/ai-quota-monitor/actions/workflows/release.yml/badge.svg" alt="macOS DMG 构建状态"></a>
+  <a href="https://github.com/afeibukaixin/ai-quota-monitor/releases/latest"><img src="https://img.shields.io/github/v/release/afeibukaixin/ai-quota-monitor" alt="最新发布版本"></a>
 </p>
+
+<h2 align="center"><a href="https://github.com/afeibukaixin/ai-quota-monitor/releases/latest">⬇ 下载最新 macOS 安装包</a></h2>
+<p align="center">在 Release 的 Assets 中选择 <strong>.dmg</strong>，Apple 芯片和 Intel Mac 使用同一个文件。</p>
 <p align="center">
-  <a href="#快速开始">快速开始</a> ·
+  <a href="#快速开始">安装与配置</a> ·
   <a href="Docs/guide.md">使用指南</a> ·
-  <a href="https://github.com/afeibukaixin/ai-quota-monitor/releases/tag/v0.1.0">版本说明</a>
+  <a href="#从源码构建">从源码构建</a>
 </p>
 
 点击菜单栏图标，先看常用平台。点顶部 Logo 可以切换详情，只有点击图钉才会更换常驻平台。切换时直接读取已有数据，不额外查询。
@@ -25,14 +30,13 @@
 
 ## 快速开始
 
-需要 macOS 14 或更高版本、Git 和 Swift 6 工具链。v0.1.0 提供源码，在 Mac 上运行以下命令即可构建并打开应用。
+1. 打开[最新版本](https://github.com/afeibukaixin/ai-quota-monitor/releases/latest)，下载 `AI-Quota-Monitor-vX.Y.Z.dmg`。支持 macOS 14 及以上版本，无需安装开发工具。
+2. 双击 DMG，把左侧的「AI 额度监控」拖到右侧的 Applications 文件夹。更新时请先退出旧版。
+3. 弹出安装盘，从「应用程序」打开「AI 额度监控」，在菜单栏点击双圆环图标。
 
-```bash
-git clone https://github.com/afeibukaixin/ai-quota-monitor.git
-cd ai-quota-monitor
-./scripts/build_app.sh
-open dist/CodexQuotaMonitor.app
-```
+> **首次打开**　应用使用临时签名，未经 Apple 公证。如果 macOS 提示无法验证开发者，确认下载来源可信并[核对 SHA256](Docs/guide.md#校验安装包)后，可按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)前往「系统设置 → 隐私与安全性」选择「仍要打开」。
+
+### 配置平台
 
 应用只在菜单栏显示。点击齿轮 →「平台」可关闭不用的平台。按需配置下列任意一家即可。
 
@@ -61,8 +65,21 @@ Codex 和 Antigravity 使用本机 CLI。DeepSeek 密钥保存在 macOS 钥匙�
 
 启用终端同步会备份并修改对应 CLI 的 `statusLine` 字段，保留原有命令输出。辅助程序仅在本地保存核对账号和展示读数所需的信息，采样文件不含对话、项目目录、邮箱或令牌。删除应用前可在「终端同步」里恢复原配置。
 
-## 开发与许可
+## 从源码构建
+
+开发需要 Git 和 Swift 6 工具链。在终端运行以下命令。
+
+```bash
+git clone https://github.com/afeibukaixin/ai-quota-monitor.git
+cd ai-quota-monitor
+./scripts/build_app.sh
+open dist/CodexQuotaMonitor.app
+```
+
+生成通用 DMG 和发布新版本的步骤见[发布指南](Docs/guide.md#自动发布-dmg)。
 
 运行 `swift test` 执行本地测试。已登录 Codex 和 agy 时，运行 `QUOTA_LIVE_TEST=1 swift test` 可额外验证真实只读查询。测试使用模拟的 DeepSeek 余额和 Claude Code 状态栏数据。
+
+## 开源许可
 
 项目代码采用 [MIT 许可证](LICENSE)。品牌图形来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)，随应用保留[来源说明](Resources/Brand/SOURCE.txt)和[原始许可](Resources/Brand/LICENSE.txt)。本项目由社区独立开发，各品牌商标归相应权利人所有。

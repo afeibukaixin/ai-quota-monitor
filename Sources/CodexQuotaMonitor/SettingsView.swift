@@ -9,7 +9,7 @@ struct SettingsView: View {
     @State private var confirmDeletion = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: page == .platforms ? 9 : 12) {
             switch page {
             case .platforms: platformList
             case .sync:
@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var platformList: some View {
         Text("显示的平台").fontWeight(.medium)
-        VStack(spacing: 12) {
+        VStack(spacing: 9) {
             ForEach(ProviderID.allCases) { id in
                 HStack {
                     BrandLogo(id: id, size: 23)
@@ -44,6 +44,46 @@ struct SettingsView: View {
         Text("关闭平台将暂停刷新，保留密钥和终端设置。点击详情页右上角的图钉可固定到菜单栏。")
             .font(.system(size: 12)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+
+        HStack(alignment: .firstTextBaseline) {
+            Text("额度分配天数").fontWeight(.medium)
+            Spacer()
+            Text("从周重置时起连续计算").font(.caption).foregroundStyle(.secondary)
+        }
+        VStack(spacing: 9) {
+            HStack {
+                Text("全局默认").fontWeight(.medium)
+                Spacer()
+                Picker("全局分配天数", selection: Binding(
+                    get: { store.defaultAllocationDays }, set: { store.setDefaultAllocationDays($0) }
+                )) {
+                    ForEach(WeeklyAllocation.validDays, id: \.self) { days in
+                        Text("\(days) 天").tag(days)
+                    }
+                }
+                .labelsHidden()
+            }
+            Divider()
+            ForEach(ProviderID.allCases.filter { $0 != .deepSeek }) { id in
+                HStack {
+                    Text(id.rawValue)
+                    Spacer()
+                    Picker("\(id.rawValue) 分配天数", selection: Binding(
+                        get: { store.allocationOverrides[id] }, set: { store.setAllocationDays($0, for: id) }
+                    )) {
+                        Text("跟随全局（\(store.defaultAllocationDays) 天）").tag(nil as Int?)
+                        ForEach(WeeklyAllocation.validDays, id: \.self) { days in
+                            Text("\(days) 天").tag(Optional(days))
+                        }
+                    }
+                    .labelsHidden()
+                }
+            }
+        }
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .cardStyle()
+        .help("单独设置优先。分配天数不改变实际重置时间。")
     }
 
     @ViewBuilder private var credentials: some View {

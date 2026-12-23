@@ -14,12 +14,34 @@ struct QuotaWindow: Sendable {
     let fetchedAt: Date
 
     var actualRemaining: Double { 100 - used }
+}
 
-    // 以服务端的重置时间为准，剩余时间占整个周期的比例即为理论剩余。
-    func plannedRemaining(at now: Date) -> Double? {
-        guard let reset else { return nil }
-        let remainingTime = reset.timeIntervalSince(now)
-        return min(100, max(0, remainingTime / period.duration * 100))
+// 分配计划只缩短使用建议的时间范围，不修改服务端的周窗口。
+struct WeeklyAllocation {
+    static let validDays = 1...7
+    static let defaultDays = validDays.upperBound
+
+    let days: Int
+    let duration: TimeInterval
+    let end: Date
+
+    init(reset: Date, days: Int = defaultDays) {
+        self.days = Self.validDays.contains(days) ? days : Self.defaultDays
+        duration = TimeInterval(self.days * 86_400)
+        end = reset.addingTimeInterval(duration - QuotaWindow.Period.week.duration)
+    }
+
+    func remaining(at now: Date) -> Double? {
+        guard now < end else { return nil }
+        return min(100, end.timeIntervalSince(now) / duration * 100)
+    }
+
+    func nextChange(after now: Date) -> Date? {
+        for hours in [24.0, 1.0, 0.0] {
+            let boundary = end.addingTimeInterval(-hours * 3_600)
+            if boundary > now { return boundary }
+        }
+        return nil
     }
 }
 
@@ -28,6 +50,7 @@ enum QuotaStatus: String {
     case expiring = "周额度即将重置"
     case onTrack = "符合计划"
     case overPlan = "超计划"
+    case planEnded = "计划已结束"
     case unrated = "剩余额度"
     case unavailable = "数据未更新"
     case loading = "读取中"
@@ -43,18 +66,19 @@ struct QuotaDisplay {
     let wallet: Wallet?
     let status: QuotaStatus
     let fiveHourQuota: QuotaWindow?
+    let allocation: WeeklyAllocation?
     let plannedRemaining: Double?
     let message: String?
 
     private let weeklyQuota: QuotaWindow?
     private let difference: Double?
-    private let hoursUntilReset: Double
 
     var actualRemaining: Double? { weeklyQuota?.actualRemaining }
+    var planEnded: Bool { allocation != nil && plannedRemaining == nil }
 
     init(weeklyQuota: QuotaWindow?, fiveHourQuota: QuotaWindow?, now: Date,
          plan: MembershipPlan? = nil, membershipExpiresAt: Date? = nil, error: String? = nil,
-         provider: ProviderID = .codex, wallet: Wallet? = nil) {
+         provider: ProviderID = .codex, wallet: Wallet? = nil, allocationDays: Int = WeeklyAllocation.defaultDays) {
         self.provider = provider
         self.wallet = wallet
         asOf = now
@@ -65,11 +89,11 @@ struct QuotaDisplay {
             if let reset = window.reset, now >= reset { return nil }
             return window
         }
-        hoursUntilReset = max(0, (weeklyQuota?.reset?.timeIntervalSince(now) ?? 0) / 3_600)
         guard let quota = weeklyQuota, quota.reset.map({ now >= $0 }) != true else {
             let loading = provider == .codex && self.fiveHourQuota == nil
             status = error == nil ? (loading ? .loading : .unrated) : .unavailable
             self.weeklyQuota = nil
+            allocation = nil
             plannedRemaining = nil
             difference = nil
             message = error ?? (loading ? "正在读取 Codex 周额度…" : nil)
@@ -77,46 +101,51 @@ struct QuotaDisplay {
         }
 
         self.weeklyQuota = quota
-        let planned = quota.plannedRemaining(at: now)
-        plannedRemaining = planned
 
         // 查询失败时仍可查看本周期的缓存，但不把旧额度当作最新的进度判断。
         if let error {
             status = .unavailable
+            allocation = nil
+            plannedRemaining = nil
             difference = nil
             message = "\(error)\n上次读取 \(Self.time(quota.fetchedAt))"
             return
         }
 
-        guard let planned else {
+        guard let reset = quota.reset else {
             status = .unrated
+            allocation = nil
+            plannedRemaining = nil
             difference = nil
             message = nil
             return
         }
 
+        let schedule = WeeklyAllocation(reset: reset, days: allocationDays)
+        allocation = schedule
+        plannedRemaining = schedule.remaining(at: now)
         // 图标和面板共用按一位小数判定的状态，圆弧长度保留原始精度。
-        let gap = ((quota.actualRemaining - planned) * 10).rounded() / 10
-        difference = gap
+        func gap(_ target: Double) -> Double { ((quota.actualRemaining - target) * 10).rounded() / 10 }
+        difference = plannedRemaining.map(gap)
         message = nil
-        if hoursUntilReset <= 24 && gap >= 5 {
+
+        // 周重置提醒仍按完整一周的进度判断，短计划结束后也能收到提醒。
+        if reset.timeIntervalSince(now) <= 86_400,
+           let weeklyTarget = WeeklyAllocation(reset: reset).remaining(at: now), gap(weeklyTarget) >= 5 {
             status = .expiring
-        } else if gap > 0 {
-            status = .surplus
-        } else if gap < 0 {
-            status = .overPlan
+        } else if let difference {
+            status = difference == 0 ? .onTrack : (difference > 0 ? .surplus : .overPlan)
         } else {
-            status = .onTrack
+            status = .planEnded
         }
     }
 
     var timeBalance: String? {
-        guard let difference else { return nil }
+        guard let difference, let allocation else { return nil }
         guard difference != 0 else { return "刚刚好" }
 
-        // 与副标题使用同一份差额，每个百分点相当于 168 小时的 1%。
         let prefix = difference > 0 ? "富余约" : "透支约"
-        let hours = abs(difference) / 100 * QuotaWindow.Period.week.duration / 3_600
+        let hours = abs(difference) / 100 * allocation.duration / 3_600
         if hours < 1 { return "\(prefix) \(Int((hours * 60).rounded())) 分钟" }
         let roundedHours = Int(hours.rounded())
         let days = roundedHours / 24
@@ -135,18 +164,20 @@ struct QuotaDisplay {
 
     // 以周总额度为分母。按剩余时间均摊，最后一小时直接展示还可使用的全部额度。
     private var usageTarget: Detail {
-        guard let actualRemaining, difference != nil else { return ("日均可用", "—") }
-        if hoursUntilReset >= 24 {
-            return ("日均可用", Self.percent(actualRemaining / (hoursUntilReset / 24)))
+        guard let actualRemaining, let allocation, !planEnded else { return ("日均可用", "—") }
+        let hours = allocation.end.timeIntervalSince(asOf) / 3_600
+        if hours >= 24 {
+            return ("日均可用", Self.percent(actualRemaining / (hours / 24)))
         }
-        if hoursUntilReset >= 1 {
-            return ("每小时可用", Self.percent(actualRemaining / hoursUntilReset))
+        if hours >= 1 {
+            return ("每小时可用", Self.percent(actualRemaining / hours))
         }
-        return ("到期前可用", Self.percent(actualRemaining))
+        return (allocation.days == WeeklyAllocation.defaultDays ? "到期前可用" : "计划结束前可用",
+                Self.percent(actualRemaining))
     }
 
     private var weeklyForecast: Detail {
-        guard let quota = weeklyQuota, let reset = quota.reset, difference != nil else { return ("本周预测", "—") }
+        guard let quota = weeklyQuota, let reset = quota.reset, status != .unavailable else { return ("本周预测", "—") }
         if quota.used == 100 { return ("本周预测", "本周额度已用完") }
 
         // 按读取时刻配对用量和已过时间，切换日均/小时显示时不把旧读数当作新样本。
@@ -166,13 +197,16 @@ struct QuotaDisplay {
     }
 
     var details: [Detail] {
-        [
-            ("剩余额度", actualRemaining.map(Self.percent) ?? "—"),
-            ("理论剩余", plannedRemaining.map { String(format: "%.1f%%", $0) } ?? "—"),
-            usageTarget,
-            weeklyForecast,
-            ("重置时间", weeklyQuota?.reset.map { Self.time($0) } ?? "未知")
-        ]
+        var rows: [Detail] = [("剩余额度", actualRemaining.map(Self.percent) ?? "—")]
+        if !planEnded {
+            let days = allocation?.days ?? WeeklyAllocation.defaultDays
+            let label = days == WeeklyAllocation.defaultDays ? "理论剩余" : "理论剩余（\(days) 天计划）"
+            rows.append((label, plannedRemaining.map { String(format: "%.1f%%", $0) } ?? "—"))
+            rows.append(usageTarget)
+        }
+        rows.append(weeklyForecast)
+        rows.append(("重置时间", weeklyQuota?.reset.map { Self.time($0) } ?? "未知"))
+        return rows
     }
 
     var fiveHourDetails: [Detail]? {
@@ -184,15 +218,16 @@ struct QuotaDisplay {
     }
 
     var accessibilityValue: String {
-        let summary = timeBalance.map { "\($0)，\(comparison)" } ?? message
+        let summary = planEnded ? QuotaStatus.planEnded.rawValue : timeBalance.map { "\($0)，\(comparison)" } ?? message
         let notice = status == .expiring || status == .unavailable ? status.rawValue : nil
         let header = [plan?.displayName, countdown?.accessibilityLabel, notice, summary].compactMap { $0 }
         var values = header
         if let weeklyQuota {
-            if plannedRemaining != nil {
+            if allocation != nil {
                 values += details.map { "\($0.label) \($0.value)" }
             } else {
-                values += ["周额度剩余 \(Self.percent(weeklyQuota.actualRemaining))", "重置时间未知"]
+                values += ["周额度剩余 \(Self.percent(weeklyQuota.actualRemaining))",
+                           weeklyQuota.reset.map { "重置时间 \(Self.time($0))" } ?? "重置时间未知"]
             }
         }
         if let fiveHourDetails {

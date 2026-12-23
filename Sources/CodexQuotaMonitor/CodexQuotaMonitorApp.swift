@@ -76,7 +76,7 @@ final class CodexQuotaMonitorApp: NSObject, NSApplicationDelegate, NSPopoverDele
         let state = store.state(id)
         let group = store.group(id)
         let label = id == .antigravity ? [id.rawValue, group?.name].compactMap { $0 }.joined(separator: " · ") : id.rawValue
-        let display = state.display(for: id, group: group, now: store.now)
+        let display = store.display(id)
         let value: String
         if id == .deepSeek {
             let wallet = state.snapshot?.wallet

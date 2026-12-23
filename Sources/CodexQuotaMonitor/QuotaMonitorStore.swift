@@ -29,7 +29,8 @@ struct ProviderState {
         return snapshot.claudeState == nil ? snapshot.fetchedAt : snapshot.sampledAt
     }
 
-    func display(for id: ProviderID, group: QuotaGroup?, now: Date) -> QuotaDisplay {
+    func display(for id: ProviderID, group: QuotaGroup?, now: Date,
+                 allocationDays: Int = WeeklyAllocation.defaultDays) -> QuotaDisplay {
         var reason = error
         if id == .codex, reason == nil, snapshot != nil, group?.weeklyQuota == nil,
            group?.fiveHourQuota == nil, !isRefreshing {
@@ -38,7 +39,7 @@ struct ProviderState {
         return QuotaDisplay(weeklyQuota: group?.weeklyQuota, fiveHourQuota: group?.fiveHourQuota, now: now,
                             plan: error == nil ? snapshot?.plan : nil,
                             membershipExpiresAt: error == nil ? snapshot?.membershipExpiresAt : nil,
-                            error: reason, provider: id, wallet: snapshot?.wallet)
+                            error: reason, provider: id, wallet: snapshot?.wallet, allocationDays: allocationDays)
     }
 }
 
@@ -63,6 +64,8 @@ final class QuotaMonitorStore: ObservableObject {
     @Published private(set) var enabled: Set<ProviderID>
     @Published private(set) var pinned: ProviderID
     @Published private(set) var preferredGroup: String?
+    @Published private(set) var defaultAllocationDays: Int
+    @Published private(set) var allocationOverrides: [ProviderID: Int] = [:]
     @Published private(set) var changingKey = false
     @Published var interval: RefreshInterval {
         didSet {
@@ -92,6 +95,12 @@ final class QuotaMonitorStore: ObservableObject {
         pinned = saved.flatMap { visible.contains($0) ? $0 : nil }
             ?? ProviderID.allCases.first(where: visible.contains) ?? .codex
         preferredGroup = defaults.string(forKey: "antigravityGroup")
+        let days = defaults.integer(forKey: "allocationDays")
+        defaultAllocationDays = WeeklyAllocation.validDays.contains(days) ? days : WeeklyAllocation.defaultDays
+        for id in ProviderID.allCases where id != .deepSeek {
+            let value = defaults.integer(forKey: "allocationDays.\(id.rawValue)")
+            if WeeklyAllocation.validDays.contains(value) { allocationOverrides[id] = value }
+        }
     }
 
     var visible: [ProviderID] { ProviderID.allCases.filter(enabled.contains) }
@@ -100,6 +109,32 @@ final class QuotaMonitorStore: ObservableObject {
 
     func group(_ id: ProviderID) -> QuotaGroup? {
         state(id).snapshot?.selectedGroup(preference: id == .antigravity ? preferredGroup : nil)
+    }
+
+    func allocationDays(for id: ProviderID) -> Int {
+        allocationOverrides[id] ?? defaultAllocationDays
+    }
+
+    func display(_ id: ProviderID) -> QuotaDisplay {
+        state(id).display(for: id, group: group(id), now: now, allocationDays: allocationDays(for: id))
+    }
+
+    func setDefaultAllocationDays(_ days: Int) {
+        guard WeeklyAllocation.validDays.contains(days), days != defaultAllocationDays else { return }
+        defaultAllocationDays = days
+        defaults.set(days, forKey: "allocationDays")
+        now = Date()
+        update()
+    }
+
+    // 即使天数与全局相同，也要保留明确指定的值。只有 nil 表示跟随全局。
+    func setAllocationDays(_ days: Int?, for id: ProviderID) {
+        guard id != .deepSeek, days != allocationOverrides[id] else { return }
+        if let days, !WeeklyAllocation.validDays.contains(days) { return }
+        allocationOverrides[id] = days
+        defaults.set(days, forKey: "allocationDays.\(id.rawValue)")
+        now = Date()
+        update()
     }
 
     func pin(_ id: ProviderID) {
@@ -304,15 +339,15 @@ final class QuotaMonitorStore: ObservableObject {
             guard let snapshot = state.snapshot else { continue }
             if let reset = snapshot.nextReset { next = min(next, reset) }
             if state.error != nil { continue }
-            if let change = state.display(for: id, group: group(id), now: now).countdown?.nextChange {
+            if let change = display(id).countdown?.nextChange {
                 next = min(next, change)
             }
             for group in snapshot.groups {
                 guard let reset = group.weeklyQuota?.reset else { continue }
-                for hours in [24.0, 1.0] {
-                    let boundary = reset.addingTimeInterval(-hours * 3600)
-                    if boundary > now { next = min(next, boundary) }
-                }
+                let allocation = WeeklyAllocation(reset: reset, days: allocationDays(for: id))
+                if let change = allocation.nextChange(after: now) { next = min(next, change) }
+                let reminder = reset.addingTimeInterval(-86_400)
+                if reminder > now { next = min(next, reminder) }
             }
         }
         let scheduled = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in

@@ -10,6 +10,82 @@ struct DisplayTests {
                     reset: hours.map { now.addingTimeInterval($0 * 3600) }, fetchedAt: now)
     }
 
+    @Test(arguments: 1...7)
+    func allocationUsesFixedWeeklyStart(_ days: Int) throws {
+        let quota = week(100, hours: 168)
+        let display = QuotaDisplay(weeklyQuota: quota, fiveHourQuota: nil, now: now, allocationDays: days)
+        let allocation = try #require(display.allocation)
+        #expect(allocation.end == now.addingTimeInterval(Double(days) * 86_400))
+        #expect(display.plannedRemaining == 100)
+        #expect(display.details[2].value == QuotaDisplay.percent(100 / Double(days)))
+        #expect(allocation.remaining(at: now.addingTimeInterval(allocation.duration / 2)) == 50)
+        #expect(allocation.remaining(at: allocation.end) == nil)
+        #expect(allocation.nextChange(after: allocation.end) == nil)
+    }
+
+    @Test func fiveDayBalanceAndWeeklyForecast() throws {
+        let quota = week(70, hours: 120)
+        let short = QuotaDisplay(weeklyQuota: quota, fiveHourQuota: nil, now: now, allocationDays: 5)
+        let original = QuotaDisplay(weeklyQuota: quota, fiveHourQuota: nil, now: now)
+        #expect(short.plannedRemaining == 60)
+        #expect(short.timeBalance == "富余约 12 小时")
+        #expect(short.comparison == "比计划多剩 10.0 个百分点")
+        #expect(short.details[2].value == "23.3%")
+        #expect(short.details[3].label == original.details[3].label)
+        #expect(short.details[3].value == original.details[3].value)
+        #expect(short.details.last?.value == original.details.last?.value)
+        #expect(short.accessibilityValue.contains("5 天计划"))
+        let over = QuotaDisplay(weeklyQuota: week(50, hours: 120), fiveHourQuota: nil, now: now, allocationDays: 5)
+        #expect(over.timeBalance == "透支约 12 小时")
+    }
+
+    @Test func usageBoundariesFollowPlanWhileRemindersFollowReset() throws {
+        let quota = week(20, hours: 120)
+        let schedule = WeeklyAllocation(reset: try #require(quota.reset), days: 5)
+        let dayLeft = schedule.end.addingTimeInterval(-86_400)
+        let hourLeft = schedule.end.addingTimeInterval(-3_600)
+        #expect(schedule.nextChange(after: now) == dayLeft)
+        #expect(schedule.nextChange(after: dayLeft) == hourLeft)
+        #expect(schedule.nextChange(after: hourLeft) == schedule.end)
+        func display(_ date: Date) -> QuotaDisplay {
+            QuotaDisplay(weeklyQuota: quota, fiveHourQuota: nil, now: date, allocationDays: 5)
+        }
+        #expect(display(dayLeft).details[2].label == "日均可用")
+        #expect(display(dayLeft.addingTimeInterval(1)).details[2].label == "每小时可用")
+        #expect(display(hourLeft.addingTimeInterval(1)).details[2].label == "计划结束前可用")
+        #expect(display(hourLeft).status == .surplus)
+        let ended = display(schedule.end)
+        #expect(ended.status == .planEnded)
+        #expect(ended.actualRemaining == 20)
+        #expect(ended.timeBalance == nil && ended.plannedRemaining == nil)
+        #expect(ended.details.map(\.label) == ["剩余额度", "预计耗尽", "重置时间"])
+        #expect(ended.accessibilityValue.contains("计划已结束"))
+        #expect(!ended.accessibilityValue.contains("重置时间未知"))
+        let reminder = display(schedule.end.addingTimeInterval(86_400))
+        #expect(reminder.status == .expiring && reminder.planEnded)
+        #expect(reminder.accessibilityValue.contains("周额度即将重置"))
+        #expect(display(try #require(quota.reset)).actualRemaining == nil)
+    }
+
+    @Test func endedPlanRetainsValidLimitsAndHandlesMissingData() throws {
+        let five = QuotaWindow(period: .fiveHours, used: 7, reset: now.addingTimeInterval(7200), fetchedAt: now)
+        let quota = week(80, hours: 36)
+        let display = QuotaDisplay(weeklyQuota: quota, fiveHourQuota: five, now: now,
+                                   provider: .claude, allocationDays: 5)
+        #expect(display.planEnded && display.remark == nil)
+        #expect(display.countdown?.text == "距周重置 1 天 12 小时")
+        #expect(display.fiveHourQuota?.actualRemaining == 93)
+        #expect(display.details[1].label == "预计重置时剩余")
+        #expect(display.accessibilityValue.contains("5 小时额度"))
+        let unknown = QuotaDisplay(weeklyQuota: week(80, hours: nil), fiveHourQuota: five, now: now, allocationDays: 5)
+        #expect(!unknown.planEnded && unknown.status == .unrated)
+        #expect(unknown.plannedRemaining == nil && unknown.timeBalance == nil)
+        let stale = QuotaDisplay(weeklyQuota: quota, fiveHourQuota: five, now: now, error: "读取失败", allocationDays: 5)
+        #expect(!stale.planEnded && stale.status == .unavailable)
+        #expect(stale.plannedRemaining == nil && stale.timeBalance == nil)
+        #expect(stale.actualRemaining == 80 && stale.details[3].value == "—")
+    }
+
     @Test(arguments: [ProviderID.claude, .antigravity])
     func weeklyResetFallbackAndMembershipPrecedence(_ provider: ProviderID) throws {
         let window = week(71, hours: 78)

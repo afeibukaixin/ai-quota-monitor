@@ -40,7 +40,7 @@ struct QuotaRemarks {
             // 缺少重置时间时，仅根据剩余比例提示，不推算进度。
             guard let remaining = [week, five].compactMap({ $0 }).min() else { return [] }
             return remaining <= 20 ? low : available
-        case .loading, .unavailable: return []
+        case .loading, .unavailable, .planEnded: return []
         }
     }
 

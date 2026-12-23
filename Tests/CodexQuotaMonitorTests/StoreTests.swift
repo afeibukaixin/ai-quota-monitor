@@ -84,6 +84,65 @@ struct StoreTests {
         #expect(QuotaMonitorStore(defaults: prefs, providers: sources).visible == [.codex])
     }
 
+    @Test func allocationPreferencesRoundTripAndFollowGlobal() {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let source = FakeProvider(.codex, .init(fetchedAt: Date()))
+        func load() -> QuotaMonitorStore { QuotaMonitorStore(defaults: prefs, providers: [source]) }
+        let store = load()
+        #expect(store.defaultAllocationDays == 7 && store.allocationOverrides.isEmpty)
+        store.setDefaultAllocationDays(5)
+        store.setAllocationDays(5, for: .codex)
+        store.setAllocationDays(3, for: .antigravity)
+        store.setAllocationDays(1, for: .deepSeek)
+        let restored = load()
+        #expect(restored.defaultAllocationDays == 5)
+        #expect(restored.allocationOverrides == [.codex: 5, .antigravity: 3])
+        restored.setDefaultAllocationDays(6)
+        #expect(restored.allocationDays(for: .codex) == 5)
+        #expect(restored.allocationDays(for: .claude) == 6)
+        #expect(restored.allocationDays(for: .antigravity) == 3)
+        restored.setAllocationDays(nil, for: .codex)
+        #expect(restored.allocationDays(for: .codex) == 6)
+        #expect(load().allocationOverrides == [.antigravity: 3])
+        prefs.set(8, forKey: "allocationDays")
+        prefs.set(-1, forKey: "allocationDays.Antigravity")
+        let fallback = load()
+        fallback.setDefaultAllocationDays(0)
+        fallback.setAllocationDays(8, for: .claude)
+        #expect(fallback.defaultAllocationDays == 7 && fallback.allocationOverrides.isEmpty)
+    }
+
+    @Test func allocationChangesAndPlanEndOnlyRecalculateLocally() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let now = Date()
+        let reset = now.addingTimeInterval(36 * 3_600)
+        let week = QuotaWindow(period: .week, used: 80, reset: reset, fetchedAt: now)
+        let group = QuotaGroup(id: "weekly", name: "Codex", weeklyQuota: week)
+        let source = FakeProvider(.codex, .init(fetchedAt: now, groups: [group]))
+        let store = QuotaMonitorStore(defaults: prefs, providers: [source])
+        store.refresh(.codex)
+        try await waitUntil { store.state(.codex).lastSuccess != nil }
+        var latest: QuotaDisplay?
+        store.onUpdate = { [weak store] in latest = store?.display(.codex) }
+        store.setDefaultAllocationDays(5)
+        #expect(latest?.planEnded == true)
+        #expect(latest?.actualRemaining == 20)
+        store.setAllocationDays(7, for: .codex)
+        #expect(latest?.timeBalance != nil)
+        store.setDefaultAllocationDays(6)
+        #expect(latest?.allocation?.end == reset)
+        store.setAllocationDays(nil, for: .codex)
+        let end = try #require(latest?.allocation?.end)
+        #expect(end == reset.addingTimeInterval(-86_400))
+        store.tick(at: end)
+        #expect(latest?.planEnded == true && latest?.timeBalance == nil)
+        #expect(store.group(.codex)?.weeklyQuota?.reset == reset)
+        #expect(!store.state(.codex).isRefreshing)
+        #expect(await source.calls == 1)
+    }
+
     @Test func changingGroupsAndCountdownTicksDoNotQueryCLI() async throws {
         let prefs = defaults
         defer { prefs.removePersistentDomain(forName: suiteName) }

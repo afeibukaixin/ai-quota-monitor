@@ -10,7 +10,7 @@ extension QuotaStatus {
                 return dark ? .systemGreen : NSColor(srgbRed: 0.04, green: 0.49, blue: 0.25, alpha: 1)
             case .expiring:
                 return dark ? .systemOrange : NSColor(srgbRed: 0.72, green: 0.32, blue: 0.02, alpha: 1)
-            case .onTrack, .unrated:
+            case .onTrack, .unrated, .planEnded:
                 return dark ? .systemBlue : NSColor(srgbRed: 0.03, green: 0.36, blue: 0.78, alpha: 1)
             case .overPlan:
                 return dark ? .systemRed : NSColor(srgbRed: 0.78, green: 0.15, blue: 0.16, alpha: 1)

@@ -9,7 +9,7 @@ struct PlatformDetail: View {
 
     private var state: ProviderState { store.state(id) }
     private var selected: QuotaGroup? { store.group(id) }
-    private var display: QuotaDisplay { state.display(for: id, group: selected, now: store.now) }
+    private var display: QuotaDisplay { store.display(id) }
     private var tint: Color { display.status == .unrated ? id.color : Color(nsColor: display.status.tint) }
     private var pinned: Bool { id == store.pinned }
     // 模型组和采样说明各占一行，给重置时间留出可见空间。
@@ -173,7 +173,15 @@ struct PlatformDetail: View {
     }
 
     @ViewBuilder private func limits(_ group: QuotaGroup) -> some View {
-        if let balance = display.timeBalance {
+        if display.planEnded {
+            VStack(spacing: 5) {
+                Text(QuotaStatus.planEnded.rawValue).font(.system(size: 20, weight: .semibold))
+                if display.status == .expiring {
+                    Text(display.status.rawValue).foregroundStyle(tint).font(.caption)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        } else if let balance = display.timeBalance {
             VStack(spacing: 5) {
                 if display.status == .expiring {
                     Text(display.status.rawValue).foregroundStyle(tint).font(.caption)

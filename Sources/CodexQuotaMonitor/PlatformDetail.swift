@@ -20,7 +20,7 @@ struct PlatformDetail: View {
             header.frame(minHeight: 54).padding(.horizontal, 18)
             GeometryReader { geometry in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+                    VStack(alignment: .leading, spacing: compact ? 8 : 12) {
                         if let error = state.error {
                             Label(state.snapshot == nil ? error : "数据未更新 · \(error)", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.secondary)
@@ -196,7 +196,7 @@ struct PlatformDetail: View {
         remarkCard
 
         if let weekly = group.weeklyQuota {
-            VStack(spacing: compact ? 8 : 10) {
+            VStack(spacing: compact ? 5 : 8) {
                 meter("本周额度", weekly.actualRemaining, tint, tick: display.plannedRemaining)
                 if weekly.reset != nil && state.error == nil {
                     ForEach(display.details.dropFirst(), id: \.label) { row in detailRow(row.label, row.value) }

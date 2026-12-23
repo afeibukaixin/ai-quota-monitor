@@ -113,6 +113,64 @@ struct StoreTests {
         #expect(fallback.defaultAllocationDays == 7 && fallback.allocationOverrides.isEmpty)
     }
 
+    @Test func workHoursFollowGlobalIndependentlyOfDays() {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let source = FakeProvider(.codex, .init(fetchedAt: Date()))
+        func load() -> QuotaMonitorStore { QuotaMonitorStore(defaults: prefs, providers: [source]) }
+        prefs.set(5, forKey: "allocationDays")
+        prefs.set(3, forKey: "allocationDays.Antigravity")
+        let store = load()
+        #expect(store.defaultWorkHours == 24 && store.workHoursOverrides.isEmpty)
+        store.setDefaultWorkHours(8)
+        store.setWorkHours(5, for: .claude)
+        store.setWorkHours(8, for: .codex)
+        store.setWorkHours(1, for: .deepSeek)
+        let restored = load()
+        #expect(restored.defaultWorkHours == 8)
+        #expect(restored.workHoursOverrides == [.claude: 5, .codex: 8])
+        #expect(restored.defaultAllocationDays == 5)
+        #expect(restored.allocationOverrides == [.antigravity: 3])
+        restored.setDefaultAllocationDays(6)
+        restored.setDefaultWorkHours(7)
+        #expect(restored.allocationDays(for: .claude) == 6)
+        #expect(restored.workHoursPerDay(for: .claude) == 5)
+        #expect(restored.workHoursPerDay(for: .codex) == 8)
+        #expect(restored.workHoursPerDay(for: .antigravity) == 7)
+        restored.setWorkHours(nil, for: .codex)
+        #expect(restored.workHoursPerDay(for: .codex) == 7)
+        restored.setWorkHours(7.5, for: .antigravity)
+        restored.setAllocationDays(nil, for: .antigravity)
+        let final = load()
+        #expect(final.workHoursOverrides == [.claude: 5, .antigravity: 7.5])
+        #expect(final.allocationOverrides.isEmpty)
+    }
+
+    @Test func workHoursValidationPreservesLastValidValues() {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        prefs.set(25, forKey: "workHoursPerDay")
+        prefs.set(-5, forKey: "workHoursPerDay.Codex")
+        let store = QuotaMonitorStore(defaults: prefs, providers: [])
+        #expect(store.defaultWorkHours == 24 && store.workHoursOverrides.isEmpty)
+        store.setDefaultWorkHours(8)
+        store.setWorkHours(1, for: .codex)
+        for invalid in [0, -2, 24.01, Double.nan, Double.infinity] {
+            store.setDefaultWorkHours(invalid)
+            store.setWorkHours(invalid, for: .codex)
+        }
+        #expect(store.defaultWorkHours == 8 && store.workHoursPerDay(for: .codex) == 1)
+        #expect(prefs.double(forKey: "workHoursPerDay") == 8)
+        #expect(prefs.double(forKey: "workHoursPerDay.Codex") == 1)
+        for invalid in ["", "25", "0", "0.5", "1..5", "nan", "5小时", "1e1"] {
+            #expect(WeeklyAllocation.parseWorkHours(invalid) == nil)
+        }
+        #expect(WeeklyAllocation.parseWorkHours(" 7.5 ") == 7.5)
+        #expect(WeeklyAllocation.parseWorkHours("7,5") == 7.5)
+        #expect(WeeklyAllocation.parseWorkHours("1") == 1)
+        #expect(WeeklyAllocation.parseWorkHours("24") == 24)
+    }
+
     @Test func allocationChangesAndPlanEndOnlyRecalculateLocally() async throws {
         let prefs = defaults
         defer { prefs.removePersistentDomain(forName: suiteName) }
@@ -136,6 +194,14 @@ struct StoreTests {
         store.setAllocationDays(nil, for: .codex)
         let end = try #require(latest?.allocation?.end)
         #expect(end == reset.addingTimeInterval(-86_400))
+        store.setDefaultWorkHours(8)
+        #expect(latest?.accessibilityValue.contains("每小时可用 5%") == true)
+        store.setWorkHours(5, for: .codex)
+        #expect(latest?.accessibilityValue.contains("每小时可用 8%") == true)
+        store.setWorkHours(nil, for: .codex)
+        #expect(latest?.allocation?.end == end && latest?.allocation?.workHoursPerDay == 8)
+        store.tick(at: end.addingTimeInterval(-3 * 3_600 + 1))
+        #expect(latest?.accessibilityValue.contains("每小时可用") == false)
         store.tick(at: end)
         #expect(latest?.planEnded == true && latest?.timeBalance == nil)
         #expect(store.group(.codex)?.weeklyQuota?.reset == reset)

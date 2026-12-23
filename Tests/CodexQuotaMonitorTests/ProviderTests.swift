@@ -19,7 +19,7 @@ struct ProviderTests {
         #expect(display.plannedRemaining == 50)
         #expect(display.fiveHourQuota?.actualRemaining == 92)
         #expect(display.timeBalance == "富余约 1 天 18 小时")
-        #expect(display.details[3].value == "50%")
+        #expect(display.details.first { $0.label == "预计重置时剩余" }?.value == "50%")
         #expect(display.remark != nil)
         let expired = snapshot.discardExpired(at: now.addingTimeInterval(7200))
         #expect(expired)
@@ -50,7 +50,7 @@ struct ProviderTests {
         #expect(stale.actualRemaining == 70)
         #expect(stale.remark == nil)
         #expect(stale.timeBalance == nil)
-        #expect(stale.details[3].value == "—")
+        #expect(stale.details.first { $0.label == "本周预测" }?.value == "—")
         func membership(_ seconds: TimeInterval) -> QuotaCountdown? {
             QuotaCountdown(provider: .codex, expiresAt: now.addingTimeInterval(seconds), weekReset: nil, now: now)
         }

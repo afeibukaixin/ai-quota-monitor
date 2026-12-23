@@ -30,7 +30,8 @@ struct ProviderState {
     }
 
     func display(for id: ProviderID, group: QuotaGroup?, now: Date,
-                 allocationDays: Int = WeeklyAllocation.defaultDays) -> QuotaDisplay {
+                 allocationDays: Int = WeeklyAllocation.defaultDays,
+                 workHoursPerDay: Double = WeeklyAllocation.defaultWorkHours) -> QuotaDisplay {
         var reason = error
         if id == .codex, reason == nil, snapshot != nil, group?.weeklyQuota == nil,
            group?.fiveHourQuota == nil, !isRefreshing {
@@ -39,7 +40,8 @@ struct ProviderState {
         return QuotaDisplay(weeklyQuota: group?.weeklyQuota, fiveHourQuota: group?.fiveHourQuota, now: now,
                             plan: error == nil ? snapshot?.plan : nil,
                             membershipExpiresAt: error == nil ? snapshot?.membershipExpiresAt : nil,
-                            error: reason, provider: id, wallet: snapshot?.wallet, allocationDays: allocationDays)
+                            error: reason, provider: id, wallet: snapshot?.wallet,
+                            allocationDays: allocationDays, workHoursPerDay: workHoursPerDay)
     }
 }
 
@@ -66,6 +68,8 @@ final class QuotaMonitorStore: ObservableObject {
     @Published private(set) var preferredGroup: String?
     @Published private(set) var defaultAllocationDays: Int
     @Published private(set) var allocationOverrides: [ProviderID: Int] = [:]
+    @Published private(set) var defaultWorkHours: Double
+    @Published private(set) var workHoursOverrides: [ProviderID: Double] = [:]
     @Published private(set) var changingKey = false
     @Published var interval: RefreshInterval {
         didSet {
@@ -97,9 +101,13 @@ final class QuotaMonitorStore: ObservableObject {
         preferredGroup = defaults.string(forKey: "antigravityGroup")
         let days = defaults.integer(forKey: "allocationDays")
         defaultAllocationDays = WeeklyAllocation.validDays.contains(days) ? days : WeeklyAllocation.defaultDays
+        let hours = defaults.double(forKey: "workHoursPerDay")
+        defaultWorkHours = WeeklyAllocation.validWorkHours.contains(hours) ? hours : WeeklyAllocation.defaultWorkHours
         for id in ProviderID.allCases where id != .deepSeek {
             let value = defaults.integer(forKey: "allocationDays.\(id.rawValue)")
             if WeeklyAllocation.validDays.contains(value) { allocationOverrides[id] = value }
+            let hours = defaults.double(forKey: "workHoursPerDay.\(id.rawValue)")
+            if WeeklyAllocation.validWorkHours.contains(hours) { workHoursOverrides[id] = hours }
         }
     }
 
@@ -115,8 +123,13 @@ final class QuotaMonitorStore: ObservableObject {
         allocationOverrides[id] ?? defaultAllocationDays
     }
 
+    func workHoursPerDay(for id: ProviderID) -> Double {
+        workHoursOverrides[id] ?? defaultWorkHours
+    }
+
     func display(_ id: ProviderID) -> QuotaDisplay {
-        state(id).display(for: id, group: group(id), now: now, allocationDays: allocationDays(for: id))
+        state(id).display(for: id, group: group(id), now: now,
+                          allocationDays: allocationDays(for: id), workHoursPerDay: workHoursPerDay(for: id))
     }
 
     func setDefaultAllocationDays(_ days: Int) {
@@ -133,6 +146,23 @@ final class QuotaMonitorStore: ObservableObject {
         if let days, !WeeklyAllocation.validDays.contains(days) { return }
         allocationOverrides[id] = days
         defaults.set(days, forKey: "allocationDays.\(id.rawValue)")
+        now = Date()
+        update()
+    }
+
+    func setDefaultWorkHours(_ hours: Double) {
+        guard WeeklyAllocation.validWorkHours.contains(hours), hours != defaultWorkHours else { return }
+        defaultWorkHours = hours
+        defaults.set(hours, forKey: "workHoursPerDay")
+        now = Date()
+        update()
+    }
+
+    func setWorkHours(_ hours: Double?, for id: ProviderID) {
+        guard id != .deepSeek, hours != workHoursOverrides[id] else { return }
+        if let hours, !WeeklyAllocation.validWorkHours.contains(hours) { return }
+        workHoursOverrides[id] = hours
+        defaults.set(hours, forKey: "workHoursPerDay.\(id.rawValue)")
         now = Date()
         update()
     }
@@ -344,7 +374,8 @@ final class QuotaMonitorStore: ObservableObject {
             }
             for group in snapshot.groups {
                 guard let reset = group.weeklyQuota?.reset else { continue }
-                let allocation = WeeklyAllocation(reset: reset, days: allocationDays(for: id))
+                let allocation = WeeklyAllocation(reset: reset, days: allocationDays(for: id),
+                                                  workHoursPerDay: workHoursPerDay(for: id))
                 if let change = allocation.nextChange(after: now) { next = min(next, change) }
                 let reminder = reset.addingTimeInterval(-86_400)
                 if reminder > now { next = min(next, reminder) }

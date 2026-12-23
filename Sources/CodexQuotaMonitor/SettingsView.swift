@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var platformList: some View {
         Text("显示的平台").fontWeight(.medium)
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
             ForEach(ProviderID.allCases) { id in
                 HStack {
                     BrandLogo(id: id, size: 23)
@@ -45,15 +45,21 @@ struct SettingsView: View {
             .font(.system(size: 12)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-        HStack(alignment: .firstTextBaseline) {
-            Text("额度分配天数").fontWeight(.medium)
+        HStack {
+            Text("额度分配").fontWeight(.medium)
             Spacer()
-            Text("从周重置时起连续计算").font(.caption).foregroundStyle(.secondary)
+            Text("从周重置起连续计算 · 每天 1～24 小时").font(.caption).foregroundStyle(.secondary)
         }
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
+            HStack {
+                Spacer()
+                Text("分配天数").frame(width: 98)
+                Text("每日工作时长").frame(width: 102)
+            }
+            .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Text("全局默认").fontWeight(.medium)
-                Spacer()
+                Spacer(minLength: 0)
                 Picker("全局分配天数", selection: Binding(
                     get: { store.defaultAllocationDays }, set: { store.setDefaultAllocationDays($0) }
                 )) {
@@ -61,29 +67,32 @@ struct SettingsView: View {
                         Text("\(days) 天").tag(days)
                     }
                 }
-                .labelsHidden()
+                .labelsHidden().frame(width: 98)
+                .help("从每周重置时刻开始计算，调整计划不会改变平台重置时间。")
+                WorkHoursField(store: store, provider: nil)
             }
             Divider()
             ForEach(ProviderID.allCases.filter { $0 != .deepSeek }) { id in
                 HStack {
                     Text(id.rawValue)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Picker("\(id.rawValue) 分配天数", selection: Binding(
                         get: { store.allocationOverrides[id] }, set: { store.setAllocationDays($0, for: id) }
                     )) {
-                        Text("跟随全局（\(store.defaultAllocationDays) 天）").tag(nil as Int?)
+                        Text("全局 \(store.defaultAllocationDays) 天").tag(nil as Int?)
                         ForEach(WeeklyAllocation.validDays, id: \.self) { days in
                             Text("\(days) 天").tag(Optional(days))
                         }
                     }
-                    .labelsHidden()
+                    .labelsHidden().frame(width: 98)
+                    .help("选择「全局 \(store.defaultAllocationDays) 天」跟随全局，也可以单独指定天数。")
+                    WorkHoursField(store: store, provider: id)
                 }
             }
         }
         .pickerStyle(.menu)
         .controlSize(.small)
         .cardStyle()
-        .help("单独设置优先。分配天数不改变实际重置时间。")
     }
 
     @ViewBuilder private var credentials: some View {
@@ -177,6 +186,83 @@ struct SettingsView: View {
                 feedback = value == nil ? "已删除密钥" : "密钥已保存到钥匙串"
             } catch { feedback = error.localizedDescription }
         }
+    }
+}
+
+private struct WorkHoursField: View {
+    @ObservedObject var store: QuotaMonitorStore
+    let provider: ProviderID?
+    @State private var draft: String?
+    @FocusState private var focused: Bool
+
+    private var followsGlobal: Bool {
+        guard let provider else { return false }
+        return store.workHoursOverrides[provider] == nil
+    }
+
+    private var formattedHours: String {
+        let hours = provider.map(store.workHoursPerDay(for:)) ?? store.defaultWorkHours
+        return hours.formatted(.number.precision(.fractionLength(0...12)))
+    }
+
+    // 跟随时只显示提示值，切换焦点不会把全局值写成平台单独设置。
+    private var fieldText: String {
+        draft ?? (followsGlobal ? "" : formattedHours)
+    }
+
+    private var invalid: Bool {
+        if let draft { return WeeklyAllocation.parseWorkHours(draft) == nil }
+        return false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                TextField("\(provider?.rawValue ?? "全局") 每日工作时长（小时）", text: Binding(
+                    get: { fieldText },
+                    set: { if $0 != fieldText { draft = $0 } }
+                ), prompt: followsGlobal ? Text(formattedHours).foregroundColor(.secondary) : nil)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 51)
+                .focused($focused)
+                .onSubmit(save)
+                .onChange(of: focused) { if !focused { save() } }
+                .help("填写 1～24 小时，可输入小数。回车保存。")
+                if let provider {
+                    if followsGlobal {
+                        Text("随全局").foregroundStyle(.secondary)
+                    } else {
+                        Button("跟随全局") {
+                            focused = false
+                            draft = nil
+                            store.setWorkHours(nil, for: provider)
+                        }
+                        .buttonStyle(.link)
+                        .accessibilityLabel("\(provider.rawValue) 每日工时恢复跟随全局")
+                    }
+                } else {
+                    Text("小时").foregroundStyle(.secondary)
+                }
+            }
+            if invalid {
+                Text("请输入 1～24 小时").foregroundStyle(.red)
+            }
+        }
+        .font(.system(size: 11))
+        .frame(width: 102, alignment: .leading)
+        .onDisappear(perform: save)
+    }
+
+    // 输入完整后再提交，避免把超出范围的「25」先保存为「2」。
+    private func save() {
+        guard let draft, let hours = WeeklyAllocation.parseWorkHours(draft) else { return }
+        if let provider {
+            store.setWorkHours(hours, for: provider)
+        } else {
+            store.setDefaultWorkHours(hours)
+        }
+        self.draft = nil
     }
 }
 

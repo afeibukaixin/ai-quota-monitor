@@ -72,7 +72,7 @@ struct SettingsView: View {
                 WorkHoursField(store: store, provider: nil)
             }
             Divider()
-            ForEach(ProviderID.allCases.filter { $0 != .deepSeek }) { id in
+            ForEach(ProviderID.allCases.filter { !$0.showsMoney }) { id in
                 HStack {
                     Text(id.rawValue)
                     Spacer(minLength: 0)

@@ -75,7 +75,7 @@ struct QuotaCountdown {
     var accessibilityLabel: String { kind == .membership ? "会员\(text)" : text }
 
     init?(provider: ProviderID, expiresAt: Date?, weekReset: Date?, now: Date) {
-        guard provider != .deepSeek else { return nil }
+        guard !provider.showsMoney else { return nil }
         let end: Date
         if let expiresAt, expiresAt > now {
             end = expiresAt

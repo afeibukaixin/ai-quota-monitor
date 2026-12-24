@@ -14,7 +14,7 @@ if [[ "v$version" != "$tag" ]]; then
     exit 1
 fi
 
-(cd "$source_dir" && env -u QUOTA_LIVE_TEST swift test)
+(cd "$source_dir" && env -u QUOTA_LIVE_TEST -u QWEN_LIVE_SITE swift test)
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/quota-dmg.XXXXXXXX")"
 mount="$work/volume"

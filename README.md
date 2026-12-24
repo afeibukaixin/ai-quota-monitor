@@ -1,7 +1,7 @@
 <h1 align="center">AI Quota Monitor</h1>
 
 <p align="center"><strong>在 Mac 菜单栏看 AI 额度、重置时间和账户余额</strong></p>
-<p align="center">A native macOS menu bar app for Codex, Antigravity, DeepSeek and Claude Code.</p>
+<p align="center">A native macOS menu bar app for Codex, Antigravity, DeepSeek, Claude Code and Qwen.</p>
 <p align="center">
   <img src="Docs/badges.svg" alt="macOS 14+ · Apple Silicon · Intel · MIT">
   <a href="https://github.com/afeibukaixin/ai-quota-monitor/actions/workflows/release.yml"><img src="https://github.com/afeibukaixin/ai-quota-monitor/actions/workflows/release.yml/badge.svg" alt="macOS DMG 构建状态"></a>
@@ -45,6 +45,7 @@
 | Codex | 登录本机 Codex CLI | 周额度与 5 小时额度双圆环 |
 | Antigravity | 使用 Google 账号登录 agy，选择常用模型组，默认 Gemini | 所选模型组的双圆环 |
 | DeepSeek | 在「添加密钥」中填写[开放平台 API Key](https://platform.deepseek.com/api_keys) | 总余额，优先显示人民币 |
+| Qwen | 安装[阿里云 CLI](https://help.aliyun.com/zh/cli/)，在 Qwen 页选择站点并登录阿里云 | 阿里云账户可用额度，点开查看现金余额 |
 | Claude Code | 安装并登录 Claude Code 订阅账号，在「终端同步」启用额度同步，收到模型回复后等待采样 | 最近采样的双圆环 |
 
 Antigravity 里的 Claude 模型组与 Claude Code 订阅分开统计。两个终端同步选项默认关闭，可单独启用或撤销。Antigravity 查询额度无需开启会员铭牌同步。
@@ -54,13 +55,15 @@ Antigravity 里的 Claude 模型组与 Claude Code 订阅分开统计。两个�
 - **双圆环**　外圈显示周剩余，内圈显示 5 小时剩余。只有周额度时，内圈可用来对照理论进度。
 - **额度分配**　在齿轮 →「平台」中选择连续 1 至 7 天，填写每天工作 1 至 24 小时，默认 7 天、每天 24 小时。天数与工时可分别跟随全局或按平台单独设置。计划结束后仍能使用剩余额度，平台重置时间不变。
 - **时间银行**　例如选择 5 天、每天 8 小时，过了 2 天还剩 70%，就比计划多剩 10 个百分点，折合「富余约 4 小时」。面板同时显示日均可用 23.3% 和每小时可用 2.9%，并估算按当前速度何时用完。
-- **倒计时**　有可信会员截止时间时显示会员剩余时间。Antigravity 和 Claude Code 没有该日期时，以「距周重置」标注当前周窗口。DeepSeek 直接显示金额。
+- **倒计时**　有可信会员截止时间时显示会员剩余时间。Antigravity 和 Claude Code 没有该日期时，以「距周重置」标注当前周窗口。DeepSeek 和 Qwen 直接显示金额。
 - **会员铭牌**　仅显示可核实的套餐。金属光泽随鼠标移动，开启系统「减弱动态效果」后保持静态。
-- **每小时一句**　四个平台分别根据余量选择本地文案。比如 Antigravity 额度充裕时会问「老板，引力都克服了，需求还没下来？」。
+- **每小时一句**　Codex、Antigravity、DeepSeek 和 Claude 根据余量选择本地文案。比如 Antigravity 额度充裕时会问「老板，引力都克服了，需求还没下来？」。
 
 详细的[计算规则、刷新间隔与终端同步设置](Docs/guide.md)可在使用指南中查看。
 
 ## 数据与隐私
+
+Qwen 通过[阿里云 CLI 浏览器授权](https://help.aliyun.com/zh/cli/oauth-credentials)查询阿里云账户共享余额，不需要百炼 API Key。授权范围取决于登录身份，推荐仅授予账户余额查询权限。
 
 Codex 和 Antigravity 使用本机 CLI。DeepSeek 密钥保存在 macOS 钥匙串，应用仅用它查询官方余额接口。Claude Code 通过终端状态栏接收额度，刷新不会主动向模型发送消息。
 
@@ -79,7 +82,7 @@ open dist/CodexQuotaMonitor.app
 
 生成通用 DMG 和发布新版本的步骤见[发布指南](Docs/guide.md#自动发布-dmg)。
 
-运行 `swift test` 执行本地测试。已登录 Codex 和 agy 时，运行 `QUOTA_LIVE_TEST=1 swift test` 可额外验证真实只读查询。测试使用模拟的 DeepSeek 余额和 Claude Code 状态栏数据。
+运行 `swift test` 执行本地测试。已登录 Codex 和 agy 时，运行 `QUOTA_LIVE_TEST=1 swift test` 可额外验证真实只读查询。默认测试使用模拟的 DeepSeek、Qwen 和 Claude Code 数据。
 
 ## 开源许可
 

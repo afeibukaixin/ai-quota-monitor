@@ -78,16 +78,16 @@ final class CodexQuotaMonitorApp: NSObject, NSApplicationDelegate, NSPopoverDele
         let label = id == .antigravity ? [id.rawValue, group?.name].compactMap { $0 }.joined(separator: " · ") : id.rawValue
         let display = store.display(id)
         let value: String
-        if id == .deepSeek {
+        if id.showsMoney {
             let wallet = state.snapshot?.wallet
-            let amount = wallet?.primary?.displayTotal ?? "—"
+            let amount = state.snapshot?.aliyunBalance?.displayAvailable ?? wallet?.primary?.displayTotal ?? "—"
             let hint = state.needsKey ? "请添加 API Key" : state.error
             button.image = nil
             button.imagePosition = .noImage
             button.title = state.error == nil ? amount : "\(amount) !"
             button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
             statusItem.length = NSStatusItem.variableLength
-            let availability = wallet.map { $0.isAvailable ? "可用" : "余额不足" }
+            let availability = id == .qwen ? "阿里云账户可用额度" : wallet.map { $0.isAvailable ? "可用" : "余额不足" }
             value = [amount, hint ?? availability, display.spokenRemark].compactMap { $0 }.joined(separator: "，")
         } else {
             statusItem.length = NSStatusItem.squareLength

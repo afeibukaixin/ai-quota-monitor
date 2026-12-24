@@ -5,8 +5,10 @@ enum ProviderID: String, CaseIterable, Identifiable, Sendable {
     case antigravity = "Antigravity"
     case deepSeek = "DeepSeek"
     case claude = "Claude"
+    case qwen = "Qwen"
 
     var id: Self { self }
+    var showsMoney: Bool { self == .deepSeek || self == .qwen }
 }
 
 protocol QuotaProvider: Sendable {
@@ -56,7 +58,9 @@ struct AccountBalance: Sendable {
     let currency: String
     let total, granted, toppedUp: Decimal
 
-    func amount(_ value: Decimal) -> String {
+    func amount(_ value: Decimal) -> String { Self.format(value, currency: currency) }
+
+    static func format(_ value: Decimal, currency: String) -> String {
         let symbol = currency == "CNY" ? "¥" : (currency == "USD" ? "$" : currency + " ")
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -84,6 +88,7 @@ struct ProviderSnapshot: Sendable {
     var plan: MembershipPlan?
     var membershipExpiresAt: Date?
     var wallet: Wallet?
+    var aliyunBalance: AliyunBalance?
     var agyResets: [String: Date] = [:]
     var claudeState: ClaudeConnection?
     var sampledAt: Date?

@@ -53,6 +53,33 @@ struct StoreTests {
         Issue.record("等待刷新状态变更超时")
     }
 
+    @Test func qwenFollowsRefreshAndPinSettings() async throws {
+        let prefs = defaults
+        defer { prefs.removePersistentDomain(forName: suiteName) }
+        let sample = ProviderSnapshot(fetchedAt: Date(), aliyunBalance: .init(currency: "CNY", available: 80, cash: 100))
+        let source = FakeProvider(.qwen, sample)
+        let store = QuotaMonitorStore(defaults: prefs, providers: [source, FakeProvider(.codex, .init(fetchedAt: Date()))])
+        store.pin(.qwen)
+        store.setWorkHours(2, for: .qwen)
+        store.setAllocationDays(2, for: .qwen)
+        #expect(store.workHoursOverrides[.qwen] == nil && store.allocationOverrides[.qwen] == nil)
+        store.start()
+        try await waitUntil { !store.state(.qwen).isRefreshing }
+        #expect(store.state(.qwen).snapshot?.aliyunBalance?.displayAvailable == "¥80.00")
+        #expect(store.pinned == .qwen)
+        store.refresh(.qwen)
+        try await waitUntil { !store.state(.qwen).isRefreshing }
+        #expect(await source.calls == 2)
+        store.tick(at: Date().addingTimeInterval(901))
+        try await waitUntil { !store.state(.qwen).isRefreshing }
+        #expect(await source.calls == 3)
+        store.setEnabled(.qwen, false)
+        store.refreshAll()
+        #expect(store.pinned == .codex)
+        #expect(store.state(.qwen).snapshot == nil)
+        #expect(await source.calls == 3)
+    }
+
     @Test func settingsRoundTripAndFallback() async throws {
         let prefs = defaults
         defer { prefs.removePersistentDomain(forName: suiteName) }

@@ -21,12 +21,14 @@ struct PlatformDetail: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-                        if let error = state.error {
+                        if let error = state.error, state.qwenError != .signedOut, state.qwenError != .missing {
                             Label(state.snapshot == nil ? error : "数据未更新 · \(error)", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if state.needsKey {
+                        if id == .qwen {
+                            qwenDetail
+                        } else if state.needsKey {
                             welcome(icon: "key", title: "查看 DeepSeek 余额",
                                     text: "添加开放平台 API Key 后，可查看充值余额和赠金。密钥只保存在本机钥匙串。") {
                                 Button("添加密钥") { showSettings(.key) }.buttonStyle(.borderedProminent)
@@ -259,6 +261,62 @@ struct PlatformDetail: View {
             Text(value).fontWeight(.medium).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var qwenDetail: some View {
+        if store.loggingInToQwen {
+            welcome(icon: "safari", title: "请在浏览器中授权",
+                    text: "完成阿里云登录后会自动查询余额。可以先关闭面板。") {
+                ProgressView().controlSize(.small)
+            }
+        } else if let balance = state.snapshot?.aliyunBalance {
+            VStack(spacing: 8) {
+                Text("阿里云账户可用额度").foregroundStyle(.secondary)
+                Text(balance.displayAvailable)
+                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+                    .foregroundStyle(state.error == nil ? Color.primary : .secondary)
+                if state.error == nil && balance.available < 0 {
+                    Label("可用额度不足", systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                }
+            }.frame(maxWidth: .infinity).padding(.vertical, 20)
+            VStack(spacing: 12) {
+                detailRow("现金余额", balance.displayCash)
+                Divider()
+                detailRow("账务站点", store.qwenSite.label + " · " + balance.currency)
+            }.cardStyle()
+            Text("百炼与其他阿里云服务共用账户余额。可用额度还会受到未结清费用和信控额度的影响。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            qwenLogin
+        } else if state.qwenError == .missing {
+            welcome(icon: "terminal", title: "需要阿里云 CLI",
+                    text: QwenError.missing.localizedDescription) {
+                Link("查看安装说明 ↗", destination: URL(string: "https://help.aliyun.com/zh/cli/")!)
+                Button("重新检测") { store.refresh(.qwen) }
+            }
+        } else if state.isRefreshing {
+            ProgressView("正在查询阿里云余额…").frame(maxWidth: .infinity).padding(.top, 90)
+        } else {
+            welcome(icon: "safari", title: "查看阿里云账户余额",
+                    text: "选择账号所属站点，在浏览器中授权官方 CLI。应用只查询余额，无需填写百炼 API Key。") {
+                qwenLogin
+                if state.qwenError != .signedOut {
+                    Button("重新查询") { store.refresh(.qwen) }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    private var qwenLogin: some View {
+        let current = store.qwenSite
+        return HStack(spacing: 10) {
+            Button(state.snapshot == nil ? "登录阿里云 · " + current.label : "重新登录") {
+                store.loginToQwen(site: current)
+            }.buttonStyle(.borderedProminent).tint(id.color)
+            let other: QwenProvider.Site = current == .china ? .international : .china
+            Button("登录" + other.label) { store.loginToQwen(site: other) }.buttonStyle(.link)
+        }
+        .disabled(state.isRefreshing)
     }
 
     @ViewBuilder private func balance(_ wallet: Wallet) -> some View {

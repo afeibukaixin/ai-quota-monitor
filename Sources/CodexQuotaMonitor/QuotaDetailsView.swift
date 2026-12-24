@@ -21,6 +21,7 @@ extension ProviderID {
         case .codex: Color(red: 0.36, green: 0.42, blue: 0.97)
         case .antigravity: Color(red: 0.11, green: 0.63, blue: 0.46)
         case .deepSeek: Color(red: 0.25, green: 0.46, blue: 1)
+        case .qwen: Color(red: 0.38, green: 0.33, blue: 0.96)
         case .claude: Color(red: 0.83, green: 0.46, blue: 0.33)
         }
     }
@@ -123,7 +124,7 @@ struct QuotaDetailsView: View {
                         Text(id.rawValue)
                             .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Color.primary : .secondary)
-                            .lineLimit(1)
+                            .lineLimit(1).minimumScaleFactor(0.82)
                         Capsule().fill(selected ? id.color : Color.clear)
                             .frame(width: 26, height: 3).padding(.top, 2)
                     }

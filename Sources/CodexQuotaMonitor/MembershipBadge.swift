@@ -27,7 +27,7 @@ enum MembershipPlan: String, Sendable {
         case .claude:
             return ["pro": .claudePro, "max": .claudeMax, "ultra": .claudeUltra,
                     "team": .claudeTeam, "enterprise": .claudeEnterprise][tier]
-        case .deepSeek: return nil
+        case .deepSeek, .qwen: return nil
         }
     }
 

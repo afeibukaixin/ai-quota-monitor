@@ -25,6 +25,12 @@ shasum -a 256 -c AI-Quota-Monitor-v0.1.0.dmg.sha256
 
 - 在齿轮 →「平台」中可隐藏平台并停止刷新，至少保留一家。关闭常驻平台时自动固定下一家可见平台。重新启动后保留平台开关、固定项、模型组和刷新间隔。
 - **Antigravity** 启动时检测 `~/.local/bin/agy`、Homebrew 安装位置及 Antigravity.app 内的 CLI。首次检测到便默认启用。使用 [agy usage --json](https://antigravity.google/docs/cli/commands/usage/) 读取各模型组的共享额度，需要 agy 1.5.22 或更高版本及 Google 账号登录。默认选择 Gemini 组，找不到时显示第一个可用组。选择模型组不会改变常驻平台。Antigravity 中的 Claude 模型组与 Claude Code 订阅额度相互独立。
+- **Qwen** 显示阿里云账户可用额度。点开可查看现金余额，点击图钉可固定到菜单栏。可查看[使用模拟金额的界面示例](qwen.png)。百炼和其他阿里云服务共用账户余额，未结清费用和信控额度会影响可用额度。详见[阿里云计费说明](https://help.aliyun.com/zh/model-studio/bill-query-and-cost-management)。
+  1. 安装官方阿里云 CLI 3.3.0 或更高版本（Homebrew 可运行 `brew install aliyun-cli`）。应用查找 `/opt/homebrew/bin`、`/usr/local/bin` 和 `~/.local/bin` 中的 `aliyun`。
+  2. 打开 Qwen，选择账号所属站点，在浏览器完成 [OAuth 授权](https://help.aliyun.com/zh/cli/oauth-credentials)。登录身份决定 CLI 的授权范围。建议使用仅授予[余额读取权限](https://help.aliyun.com/zh/user-center/developer-reference/api-bssopenapi-2017-12-14-queryaccountbalance)的 RAM 用户，首次使用可能需要管理员允许该身份访问官方 CLI 应用。无需输入百炼 API Key。
+  3. 授权后应用自动查询，之后按全局间隔刷新。授权失效时重新登录。遇到权限不足，请核实账务权限。关闭平台会停止刷新，保留登录配置。
+
+  应用为官方 CLI 设置独立的主目录 `~/Library/Application Support/com.xiaoafei.codex-quota-monitor/Aliyun`，由 CLI 在此保存和续期凭据。原有终端默认配置保持不变。不要分享此目录。要移除本机授权，可关闭 Qwen 后在终端运行 `HOME="$HOME/Library/Application Support/com.xiaoafei.codex-quota-monitor/Aliyun" aliyun configure delete --profile quota-monitor-cn`，国际站配置名为 `quota-monitor-intl`。
 - **DeepSeek** 通过[开放平台 API Key](https://platform.deepseek.com/api_keys) 调用[官方余额接口](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)。密钥保存在 macOS 钥匙串，可在「API Key」设置中更换或删除。关闭平台保留密钥。未配置时不向 DeepSeek 发请求。详情按币种展示总余额、充值余额、未过期赠金及可用状态。不安装 Harness 插件，不读取其登录令牌。
 - **Claude Code** 未安装时，详情页提供[安装指引](https://code.claude.com/docs/zh-CN/setup)。安装后可运行 `claude auth login` 登录。应用通过 `claude auth status` 检查订阅登录方式和套餐。仅当数据源明确返回受支持的档位时显示铭牌。没有可信来源的到期时间会隐藏。
 
@@ -32,7 +38,7 @@ shasum -a 256 -c AI-Quota-Monitor-v0.1.0.dmg.sha256
 
 打开齿轮 →「平台」→「额度分配」。在「全局默认」中选 1 至 7 天，再填写每日工作时长，默认 7 天、每天 24 小时。工时可以填 1 至 24 之间的数字，例如 5、8 或 7.5。按回车、移到下一个输入框或点「完成」即可保存。输入超出范围时会显示提示，仍按上次有效值计算。
 
-Codex、Antigravity 和 Claude 的天数与工时分别跟随全局。直接在平台所在行选天数或填工时，就能单独设置这一项。即使填的值与全局相同，也会保留单独设置。要恢复跟随，在天数菜单中选择「全局」开头的选项，或点工时旁的「跟随全局」。DeepSeek 按金额显示余额，不参与分配。
+Codex、Antigravity 和 Claude 的天数与工时分别跟随全局。直接在平台所在行选天数或填工时，就能单独设置这一项。即使填的值与全局相同，也会保留单独设置。要恢复跟随，在天数菜单中选择「全局」开头的选项，或点工时旁的「跟随全局」。DeepSeek 和 Qwen 按金额显示余额，不参与分配。
 
 例如，全局设为 5 天、每天 8 小时，Claude 只单独填 5 小时。全局改成 6 天、每天 7 小时后，Claude 就按 6 天、每天 5 小时计算。更改设置后立即用已有读数重算，重启后保留选择。
 
@@ -57,7 +63,7 @@ Codex、Antigravity 和 Claude 的天数与工时分别跟随全局。直接在�
 
 ## 品牌资源
 
-四个 Logo 来自固定版本的 [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons)。SVG、透明高分辨率 PNG、[来源与处理说明](../Resources/Brand/SOURCE.txt)和 [MIT 许可](../Resources/Brand/LICENSE.txt)随应用打包，运行时无需下载图形。各品牌商标归相应权利人所有。
+五个 Logo 来自固定版本的 [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons)。SVG、透明高分辨率 PNG、[来源与处理说明](../Resources/Brand/SOURCE.txt)和 [MIT 许可](../Resources/Brand/LICENSE.txt)随应用打包，运行时无需下载图形。各品牌商标归相应权利人所有。
 
 ## 双圆环
 
@@ -109,7 +115,7 @@ Codex 详情页显示会员本期剩余时间，例如「剩 27 天 9 小时」�
 
 ## 每小时一句
 
-四个平台各有自己的文案。相同状态下每个本地整点轮换，同一小时内重新打开面板或刷新不会随机换句子。状态变化时立即切换文案。没有有效读数或读取失败时，面板优先显示操作引导。
+Codex、Antigravity、Claude 和 DeepSeek 各有自己的文案。相同状态下每个本地整点轮换，同一小时内重新打开面板或刷新不会随机换句子。状态变化时立即切换文案。没有有效读数或读取失败时，面板优先显示操作引导。
 
 - Codex、Antigravity 和 Claude 分别处理整周用完、5 小时用完、即将重置、富余、符合计划和超计划。缺少周重置时间时，取已知窗口中较低的剩余比例，低至 20% 时提示节约。
 - DeepSeek 优先判断账户是否可用，再看主要币种的余额是否不足一个货币单位、是否有未过期赠金。这个分界只影响文案，账户可用状态以官方返回值为准。
@@ -131,7 +137,7 @@ open dist/CodexQuotaMonitor.app
 
 应用只在菜单栏显示，没有 Dock 图标或主窗口。打包沿用原应用路径和 Bundle ID，覆盖后需要退出旧进程再打开。
 
-运行 `swift test` 验证额度解析、导航、铭牌、倒计时、文案轮换、过期逻辑、并发、密钥变更、模拟网络请求以及隔离目录内的状态栏透传与恢复。Codex 和 agy 都已登录时，可用 `QUOTA_LIVE_TEST=1 swift test` 额外进行真实只读查询。测试不使用真实 DeepSeek 密钥。
+运行 `swift test` 验证额度解析、导航、铭牌、倒计时、文案轮换、过期逻辑、并发、密钥变更、模拟网络请求以及隔离目录内的状态栏透传与恢复。Codex 和 agy 都已登录时，可用 `QUOTA_LIVE_TEST=1 swift test` 额外进行真实只读查询。测试不使用真实 DeepSeek 密钥。Qwen 默认使用模拟 CLI。在应用内登录后，可用 `QWEN_LIVE_SITE=CN swift test --filter configuredAccount` 验证真实读取（国际站改用 `INTL`）。
 
 ## 自动发布 DMG
 

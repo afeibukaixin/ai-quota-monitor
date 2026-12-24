@@ -7,6 +7,7 @@ extension QuotaDisplay {
         guard status != .loading, status != .unavailable else { return nil }
         let lines: [String]
         switch provider {
+        case .qwen: return nil
         case .deepSeek:
             guard let wallet, let balance = wallet.primary else { return nil }
             lines = WalletRemarks.lines(for: balance, available: wallet.isAvailable)

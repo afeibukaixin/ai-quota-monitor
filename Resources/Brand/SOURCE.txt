@@ -1,6 +1,6 @@
 Lobe Icons, MIT — see LICENSE.txt.
 https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons
-Original files: codex-color.svg, antigravity-color.svg, deepseek-color.svg, claude-color.svg.
+Original files: codex-color.svg, antigravity-color.svg, deepseek-color.svg, claude-color.svg, qwen-color.svg.
 Normalized canvas sizes to 128 pixels. Removed the white Codex tile and trimmed its margin.
 PNG assets are offline renders of the included vectors using @resvg/resvg-js 2.6.2, preserving SVG filters.
 Brand marks belong to their respective owners.

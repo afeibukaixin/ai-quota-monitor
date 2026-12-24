@@ -22,6 +22,7 @@ struct ProviderState {
     var snapshot: ProviderSnapshot?
     var isRefreshing = false
     var needsKey = false
+    var qwenError: QwenError?
     var error: String?
 
     var lastSuccess: Date? {
@@ -48,7 +49,7 @@ struct ProviderState {
 @MainActor
 final class QuotaMonitorStore: ObservableObject {
     private let defaults: UserDefaults
-    private let providers: [ProviderID: any QuotaProvider]
+    private var providers: [ProviderID: any QuotaProvider]
     private let keys: any APIKeyStore
     private var tasks: [ProviderID: Task<Void, Never>] = [:]
     private var pending = Set<ProviderID>()
@@ -71,6 +72,8 @@ final class QuotaMonitorStore: ObservableObject {
     @Published private(set) var defaultWorkHours: Double
     @Published private(set) var workHoursOverrides: [ProviderID: Double] = [:]
     @Published private(set) var changingKey = false
+    @Published private(set) var loggingInToQwen = false
+    @Published private(set) var qwenSite: QwenProvider.Site
     @Published var interval: RefreshInterval {
         didSet {
             guard interval != oldValue else { return }
@@ -84,7 +87,11 @@ final class QuotaMonitorStore: ObservableObject {
          providers custom: [any QuotaProvider]? = nil) {
         self.defaults = defaults
         self.keys = keys
-        let list: [any QuotaProvider] = custom ?? [CodexProvider(), AntigravityProvider(), DeepSeekProvider(keys: keys), ClaudeProvider()]
+        let site = defaults.string(forKey: "qwenSite").flatMap(QwenProvider.Site.init(rawValue:)) ?? .china
+        qwenSite = site
+        let list: [any QuotaProvider] = custom ?? [
+            CodexProvider(), AntigravityProvider(), DeepSeekProvider(keys: keys), ClaudeProvider(), QwenProvider(site: site)
+        ]
         providers = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
         interval = RefreshInterval(rawValue: defaults.integer(forKey: "refreshIntervalMinutes")) ?? .quarterHour
         var visible = Set(list.map(\.id))
@@ -103,7 +110,7 @@ final class QuotaMonitorStore: ObservableObject {
         defaultAllocationDays = WeeklyAllocation.validDays.contains(days) ? days : WeeklyAllocation.defaultDays
         let hours = defaults.double(forKey: "workHoursPerDay")
         defaultWorkHours = WeeklyAllocation.validWorkHours.contains(hours) ? hours : WeeklyAllocation.defaultWorkHours
-        for id in ProviderID.allCases where id != .deepSeek {
+        for id in ProviderID.allCases where !id.showsMoney {
             let value = defaults.integer(forKey: "allocationDays.\(id.rawValue)")
             if WeeklyAllocation.validDays.contains(value) { allocationOverrides[id] = value }
             let hours = defaults.double(forKey: "workHoursPerDay.\(id.rawValue)")
@@ -142,7 +149,7 @@ final class QuotaMonitorStore: ObservableObject {
 
     // 即使天数与全局相同，也要保留明确指定的值。只有 nil 表示跟随全局。
     func setAllocationDays(_ days: Int?, for id: ProviderID) {
-        guard id != .deepSeek, days != allocationOverrides[id] else { return }
+        guard !id.showsMoney, days != allocationOverrides[id] else { return }
         if let days, !WeeklyAllocation.validDays.contains(days) { return }
         allocationOverrides[id] = days
         defaults.set(days, forKey: "allocationDays.\(id.rawValue)")
@@ -159,7 +166,7 @@ final class QuotaMonitorStore: ObservableObject {
     }
 
     func setWorkHours(_ hours: Double?, for id: ProviderID) {
-        guard id != .deepSeek, hours != workHoursOverrides[id] else { return }
+        guard !id.showsMoney, hours != workHoursOverrides[id] else { return }
         if let hours, !WeeklyAllocation.validWorkHours.contains(hours) { return }
         workHoursOverrides[id] = hours
         defaults.set(hours, forKey: "workHoursPerDay.\(id.rawValue)")
@@ -220,6 +227,27 @@ final class QuotaMonitorStore: ObservableObject {
             setEnabled(.deepSeek, true)
         }
         update()
+    }
+
+    func loginToQwen(site: QwenProvider.Site) {
+        guard enabled.contains(.qwen), !loggingInToQwen, tasks[.qwen] == nil else { return }
+        let provider = QwenProvider(site: site)
+        loggingInToQwen = true
+        clear(.qwen)
+        update()
+        Task {
+            do {
+                try await provider.login()
+                providers[.qwen] = provider
+                qwenSite = site
+                defaults.set(site.rawValue, forKey: "qwenSite")
+                loggingInToQwen = false
+                refresh(.qwen)
+            } catch {
+                loggingInToQwen = false
+                if enabled.contains(.qwen) { finish(.qwen, .failure(error)) }
+            }
+        }
     }
 
     func checkIntegrations() {
@@ -308,6 +336,7 @@ final class QuotaMonitorStore: ObservableObject {
 
     func refresh(_ id: ProviderID) {
         guard enabled.contains(id), let provider = providers[id] else { return }
+        if id == .qwen && loggingInToQwen { return }
         now = Date()
         let expired = states[id]?.snapshot?.discardExpired(at: now) == true
         if tasks[id] != nil {
@@ -334,6 +363,13 @@ final class QuotaMonitorStore: ObservableObject {
             current = ProviderState(snapshot: snapshot)
         case .failure(DeepSeekError.unconfigured):
             current = ProviderState(needsKey: true)
+        case .failure(let error as QwenError):
+            if [.signedOut, .denied, .wrongSite, .missing, .loginFailed].contains(error) {
+                current = ProviderState()
+            }
+            current.isRefreshing = false
+            current.qwenError = error
+            current.error = error.localizedDescription
         case .failure(let error):
             current.isRefreshing = false
             current.error = error.localizedDescription

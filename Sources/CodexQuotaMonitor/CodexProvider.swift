@@ -167,7 +167,7 @@ struct CodexProvider: QuotaProvider {
             return try receive(id: 3)?.account
         }
 
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3"
         try send(#"{"method":"initialize","id":1,"params":{"clientInfo":{"name":"codex_quota_monitor","title":"AI Quota Monitor","version":"\#(version)"}}}"#)
         guard try receive(id: 1) != nil else { throw QuotaReadError.unavailable }
         try send(#"{"method":"initialized","params":{}}"#)
